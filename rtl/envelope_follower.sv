@@ -28,18 +28,24 @@ module envelope_follower #(
     logic signed [12:0] centered;
     logic        [11:0] rectified;
     logic signed [12:0] delta;
+    logic signed [13:0] env_next;
 
     always_comb begin
         centered  = signed'({1'b0, sample}) - signed'({1'b0, DC_BIAS});
         rectified = centered[12] ? (~centered + 13'd1) : centered;
         delta     = signed'({1'b0, rectified}) - signed'({1'b0, envelope});
+        // Do the whole update in the signed domain -- mixing signed 'delta'
+        // with unsigned 'envelope' directly in a '+' would silently make
+        // Verilog treat delta as unsigned too, turning every decay step
+        // (negative delta) into a huge incorrect jump upward instead.
+        env_next  = $signed({1'b0, envelope}) + (delta >>> SHIFT);
     end
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             envelope <= '0;
         end else if (new_sample) begin
-            envelope <= envelope + (delta >>> SHIFT);
+            envelope <= env_next[13] ? 12'd0 : env_next[11:0]; // clamp against underflow
         end
     end
 
